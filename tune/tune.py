@@ -19,7 +19,7 @@ def build(src_a=None, src_b=None):
     src = {"a": src_a or ENG, "b": src_b or ENG}      # a = ben A (mac dinh engine goc), b = ben B
     for d in ("a", "b"):
         os.makedirs(os.path.join(HERE, d), exist_ok=True)
-        for f in ("engine.cpp", "engine.h", "tables.inc", "nnue.h", "nnue_net.inc"):
+        for f in ("engine.cpp", "engine.h", "tables.inc", "nnue.h", "nnue_simd.h", "nnue_net.inc"):
             sp, dp = os.path.join(src[d], f), os.path.join(HERE, d, f)
             if os.path.exists(sp): shutil.copy(sp, dp)
             elif os.path.exists(dp): os.remove(dp)   # nnue_net.inc la tuy chon: ben khong co mang = HCE thuan
