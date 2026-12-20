@@ -12,7 +12,7 @@
 namespace nn {
 static const int NIN = 1260, QA = 255, QB = 64, SC = 400, HMAX = 256, NBMAX = 16;
 struct Net {
-  bool ok = false; int H = 0, nb = 0, mode = 0;          // mode 0: tuyet doi (thay HCE), 1: phan du (cong vao HCE)
+  bool ok = false, wsafe = false; int H = 0, nb = 0, mode = 0;          // mode 0: tuyet doi (thay HCE), 1: phan du (cong vao HCE)
   std::vector<int16_t> fw, fb, ow; std::vector<int32_t> ob;
   uint32_t sum = 0;
 };
@@ -37,6 +37,7 @@ static bool load(const uint8_t* d, int n) {
   t.ow.resize((size_t)nb * 2 * H); memcpy(t.ow.data(), p, t.ow.size() * 2); p += t.ow.size() * 2;
   t.ob.resize(nb); memcpy(t.ob.data(), p, (size_t)nb * 4);
   uint32_t s = 2166136261u; for (int i = 0; i < n; i++) { s ^= d[i]; s *= 16777619u; } t.sum = s;
+  { int m = 0; for (int16_t v : t.ow) { int a = v < 0 ? -(int)v : (int)v; if (a > m) m = a; } t.wsafe = (m <= 128); }   // NEON dung (c*w) 16 bit: can |w|<=128
   t.ok = true; G = std::move(t); return true;
 }
 static std::string info() {

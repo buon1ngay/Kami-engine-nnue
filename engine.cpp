@@ -13,6 +13,12 @@
 #include <string>
 #include <cstdint>
 #include "tables.inc"
+// (NEON: phai include o muc toan cuc, truoc namespace; nnue_simd.h dung lai cac header nay)
+#if defined(KAMI_NEON_EMU)
+#include "nnue/neon_emu.h"
+#elif defined(__aarch64__) && defined(__ARM_NEON) && !defined(KAMI_NO_NEON)
+#include <arm_neon.h>
+#endif
 // bang tia (ray) lien tuc: tranh chuoi tai phu thuoc NXT[] khi quet duong di (ket qua giong het)
 static int8_t RSQ[90*4*10]; static int8_t RLN[360];
 static uint8_t REL[90*90];   // REL[k*90+q]=1 neu doi o q co the lam doi tinh trang "tuong o k bi chieu"
@@ -123,6 +129,7 @@ const int SKS[20]={1,1,2,2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4},SKP[20]={0,1,0,1,2,3
 
 // ---- moi luong tim kiem co mot Worker rieng (ban co, lich su, heuristic, cache danh gia)
 #include "nnue.h"
+#include "nnue_simd.h"
 #if defined(__has_include)
 #if __has_include("nnue_net.inc")
 #include "nnue_net.inc"   // static const unsigned char NNUE_DATA[]; NNUE_DEFAULT_ON
@@ -144,10 +151,10 @@ struct Worker {
   void nnFull(){const nn::Net&N=nn::G;int H=N.H;int16_t*a=nnA;for(int p=0;p<2;p++){int16_t*q=a+p*H;memcpy(q,N.fb.data(),H*2);
       for(int sq=0;sq<90;sq++){int pc=B[sq];if(!pc)continue;const int16_t*w=&N.fw[(size_t)nn::fidx(p,pc,sq)*H];for(int i=0;i<H;i++)q[i]+=w[i];}}nnV[0]=true;nnN=0;}
   void nnMat(){const nn::Net&N=nn::G;int H=N.H,k=nnN;while(!nnV[k])k--;
-    for(;k<nnN;k++){const int16_t*src=nnA+(size_t)k*2*H;int16_t*dst=nnA+(size_t)(k+1)*2*H;memcpy(dst,src,(size_t)2*H*2);const NDl&d=nnD[k];if(d.pc){
-        for(int p=0;p<2;p++){int16_t*q=dst+p*H;const int16_t*wa=&N.fw[(size_t)nn::fidx(p,d.pc,d.f)*H];const int16_t*wb=&N.fw[(size_t)nn::fidx(p,d.pc,d.t)*H];
-          for(int i=0;i<H;i++)q[i]+=wb[i]-wa[i];
-          if(d.cp){const int16_t*wc=&N.fw[(size_t)nn::fidx(p,d.cp,d.t)*H];for(int i=0;i<H;i++)q[i]-=wc[i];}}}
+    for(;k<nnN;k++){const int16_t*src=nnA+(size_t)k*2*H;int16_t*dst=nnA+(size_t)(k+1)*2*H;const NDl&d=nnD[k];
+      if(!d.pc)memcpy(dst,src,(size_t)2*H*2);   // nuoc rong (null-move): chi sao chep
+      else for(int p=0;p<2;p++){const int16_t*wa=&N.fw[(size_t)nn::fidx(p,d.pc,d.f)*H];const int16_t*wb=&N.fw[(size_t)nn::fidx(p,d.pc,d.t)*H];
+          if(d.cp)nn::mv2(dst+p*H,src+p*H,wb,wa,&N.fw[(size_t)nn::fidx(p,d.cp,d.t)*H],H);else nn::mv1(dst+p*H,src+p*H,wb,wa,H);}
       nnV[k+1]=true;}}
   // diem NNUE (cp) theo goc nhin ben Do
   double nnRed(){nnMat();const nn::Net&N=nn::G;int H=N.H;const int16_t*A=nnA+(size_t)nnN*2*H;const int16_t*us=A+STM*H,*th=A+(STM^1)*H;
@@ -155,10 +162,8 @@ struct Worker {
     {int16_t t[2*nn::HMAX];for(int p=0;p<2;p++){int16_t*q=t+p*H;memcpy(q,N.fb.data(),H*2);for(int sq=0;sq<90;sq++){int pc=B[sq];if(!pc)continue;const int16_t*w=&N.fw[(size_t)nn::fidx(p,pc,sq)*H];for(int i=0;i<H;i++)q[i]+=w[i];}}
      if(memcmp(t,A,(size_t)2*H*2)){fprintf(stderr,"NN: tich luy lech so voi tinh lai (nnN=%d)\n",nnN);abort();}}
 #endif
-    const int16_t*w=&N.ow[(size_t)nn::bucket(att,N.nb)*2*H];int64_t raw=0;
-    // moi so hang <= 127*255^2 ~ 8.3e6: cong int32 theo khoi 64 (<= 5.3e8 < 2^31) roi doi sang int64 => bat buoc voi H=256: 2H*127*255^2 co the vuot 2^31 neu cong thang int32
-    for(int side=0;side<2;side++){const int16_t*a=side?th:us;const int16_t*ww=w+side*H;
-      for(int i0=0;i0<H;i0+=64){int n=H-i0<64?H-i0:64;int32_t s=0;for(int i=0;i<n;i++){int c=a[i0+i];c=c<0?0:c>nn::QA?nn::QA:c;s+=ww[i0+i]*(c*c);}raw+=s;}}
+    const int16_t*w=&N.ow[(size_t)nn::bucket(att,N.nb)*2*H];
+    int64_t raw=nn::dot(us,w,H,N.wsafe)+nn::dot(th,w+H,H,N.wsafe);   // SCReLU: cong theo khoi/lane khong tran (xem nnue_simd.h)
     double y=((double)raw+(double)N.ob[nn::bucket(att,N.nb)])*(double)nn::SC/((double)nn::QB*nn::QA*nn::QA);return STM==0?y:-y;}
 void mk(int m,int ply){
   int f=m&127,t=m>>7,pc=B[f],cp=B[t],s=pc>>3,pk=pc*90; double sg=s?-1:1;
