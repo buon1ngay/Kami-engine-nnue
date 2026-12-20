@@ -136,3 +136,10 @@ Biến môi trường `KAMI_NET=net.bin KAMI_MIX=100` cho `gen_data` = sinh dữ
 Các file trong thư mục `app/` (MAINACTIVITY v22g, TACH_BOOK v22g, ct_menu v22c) thêm dòng dưới RAM:
 `Engine .so: v24` + `NNUE: ĐANG DÙNG - H=256 ...` (hoặc: đã nạp nhưng TẮT / KHÔNG - .so cũ / KHÔNG - .so không kèm mạng / chưa đọc được).
 Cần cập nhật cả MAINACTIVITY và TACH_BOOK (cả hai đều định nghĩa KamiNative).
+
+## 12. Tăng tốc NNUE trên ARM (NEON)
+- `nnue_simd.h`: nhân tính NNUE có 2 bản, scalar (chuẩn) và NEON (chỉ bật khi biên dịch cho arm64). Hai bản cho kết quả giống hệt từng bit; `nnue/test_simd.cpp` đối chiếu ngẫu nhiên.
+- NEON dùng phép nhân 16 bit `(c*w)*c` (cần |trọng số đầu ra| ≤ 128; mạng thường đã thoả, nếu không `nn::load` tự đặt `wsafe=false` và dùng scalar). Không dùng SDOT/UDOT vì mạng là int16 + SCReLU, không phải int8.
+- `build-so.yml` có bước "Kiem tra NEON": biên dịch cho aarch64 và chạy bằng qemu (test_simd + check_net). Chưa chạy trên GitHub thật.
+- `-DANDROID_ARM_NEON=ON` được thêm cho bản armeabi-v7a (bật NEON cho bản 32-bit).
+- Đo tốc độ: nút "Đo tốc độ" trong Cấu hình máy (3 thế trung cuộc, độ sâu 10, có dòng so với HCE).
