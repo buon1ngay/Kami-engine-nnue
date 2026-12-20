@@ -4,7 +4,7 @@ name: build-so
 on:
   workflow_dispatch:
   push:
-    paths: ["engine.cpp", "engine.h", "tables.inc", "jni_bridge.cpp", "book.cpp", "book.h", "CMakeLists.txt", "tuned_params.h", "nnue.h", "nnue_net.inc"]
+    paths: ["engine.cpp", "engine.h", "tables.inc", "jni_bridge.cpp", "book.cpp", "book.h", "CMakeLists.txt", "tuned_params.h", "nnue.h", "nnue_simd.h", "nnue_net.inc"]
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,13 +26,37 @@ jobs:
           ./build/host/kami_test tools/ref_d9.txt
           ./build/host/kami_test tools/ref_rep.txt
           ./build/host/kami_mt tools/ref_d9.txt 300
+      - name: Kiem tra NNUE (check_net)
+        run: |
+          if [ ! -f nnue_net.inc ]; then echo "Khong co nnue_net.inc => bo qua kiem tra NNUE"; exit 0; fi
+          mkdir -p build data
+          python3 - <<'PY'
+          import re
+          t = open('nnue_net.inc').read()
+          a = re.search(r'NNUE_DATA\[\]\s*=\s*\{(.*?)\};', t, re.S).group(1)
+          open('build/net.bin', 'wb').write(bytes(int(x) for x in a.replace('\n', '').split(',') if x.strip()))
+          PY
+          g++ -O2 -ffp-contract=off -fno-fast-math -std=c++17 -pthread nnue/gen_data.cpp engine.cpp -o build/gen_data
+          build/gen_data selfplay 6 10 4 7 data/t.knd 8
+          g++ -O2 -std=c++17 -pthread -DKAMI_NN_VERIFY -DKAMI_TT_BITS=20 nnue/check_net.cpp engine.cpp -o build/check_net
+          build/check_net build/net.bin data/t.knd 400
+      - name: Kiem tra NEON (aarch64 chay bang qemu)
+        run: |
+          if [ ! -f nnue_net.inc ]; then echo "Khong co nnue_net.inc => bo qua"; exit 0; fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq g++-aarch64-linux-gnu qemu-user
+          aarch64-linux-gnu-g++ -O2 -std=c++17 -static -pthread -I. nnue/test_simd.cpp -o build/test_simd_arm
+          out=$(qemu-aarch64 build/test_simd_arm); echo "$out"
+          echo "$out" | grep -q "NEON path: BAT"
+          aarch64-linux-gnu-g++ -O2 -std=c++17 -static -pthread -DKAMI_NN_VERIFY -DKAMI_TT_BITS=20 nnue/check_net.cpp engine.cpp -o build/check_net_arm
+          qemu-aarch64 build/check_net_arm build/net.bin data/t.knd 150
       - name: Build .so cho Android
         run: |
           set -e
           NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           for ABI in arm64-v8a armeabi-v7a; do
             cmake -S . -B build/$ABI -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-                  -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release
+                  -DANDROID_ABI=$ABI -DANDROID_ARM_NEON=ON -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release
             cmake --build build/$ABI -j
             mkdir -p libs/$ABI && cp build/$ABI/libkamiengine.so libs/$ABI/
           done
