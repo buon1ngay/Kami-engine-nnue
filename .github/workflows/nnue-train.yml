@@ -76,6 +76,7 @@ jobs:
           ls -la data
       - name: Gan nhan van co (dinh dang Book Tool)
         run: |
+          if [ "$GENNET" = "1" ] && [ -n "$INIT" ]; then export KAMI_NET="$INIT"; fi
           if [ -n "$GF" ] && [ -f "$GF" ]; then ./build/gen_data games "$GF" $VMS_ $VDEPTH data/van.knd 2>&1 | tail -5; else echo "Khong dung tep van"; fi
       - name: Nap lai du lieu cua cac lan chay truoc (neu co)
         env:
