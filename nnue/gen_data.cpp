@@ -106,7 +106,7 @@ static int fromGames(int argc,char**argv){
 #endif
 
 // Neu dat bien moi truong KAMI_NET=<net.bin> [KAMI_MIX=100]: dung mang NNUE khi tao du lieu (vong huan luyen thu 2 tro di)
-static void maybeNet(){const char*np=getenv("KAMI_NET");if(!np)return;FILE*f=fopen(np,"rb");if(!f){perror(np);exit(1);}vector<uint8_t> d;uint8_t b[65536];size_t n;while((n=fread(b,1,sizeof b,f))>0)d.insert(d.end(),b,b+n);fclose(f);
+static void maybeNet(){const char*np=getenv("KAMI_NET");if(!np){kami::nnueSet(0,-1);char t[256];kami::nnueInfo(t,sizeof t);fprintf(stderr,"gen_data: KHONG co KAMI_NET => danh gia HCE thuan (mang nhung san trong engine bi tat). %s\n",t);return;}FILE*f=fopen(np,"rb");if(!f){perror(np);exit(1);}vector<uint8_t> d;uint8_t b[65536];size_t n;while((n=fread(b,1,sizeof b,f))>0)d.insert(d.end(),b,b+n);fclose(f);
   if(!kami::nnueLoad(d.data(),(int)d.size())){fprintf(stderr,"mang sai\n");exit(1);}const char*m=getenv("KAMI_MIX");kami::nnueSet(1,m?atoi(m):100);char t[256];kami::nnueInfo(t,sizeof t);fprintf(stderr,"%s\n",t);}
 int main(int argc,char**argv){
   if(argc<2){fprintf(stderr,"gen_data selfplay|games ...\n");return 2;}
