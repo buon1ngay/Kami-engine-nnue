@@ -23,6 +23,7 @@ on:
       compare_net: {description: "(tuy chon) mang cu trong repo de dau voi mang moi, vi du nnue/net/net_256_v0.bin", default: "nnue/net/net_256_v0.bin"}
       vgames: {description: "So van moi tran thu (vs HCE va vs compare_net; 0 = bo qua)", default: "80"}
       vms: {description: "ms moi nuoc khi tran thu", default: "100"}
+      vs_hce: {description: "Co dau them mang moi voi HCE khong: 1 = co, 0 = khong (mac dinh 0, chi so voi compare_net)", default: "0"}
 permissions:
   contents: read
   actions: read
@@ -50,6 +51,7 @@ jobs:
       CMP: ${{ github.event.inputs.compare_net }}
       VGAMES: ${{ github.event.inputs.vgames }}
       VMS: ${{ github.event.inputs.vms }}
+      VSHCE: ${{ github.event.inputs.vs_hce }}
     steps:
       - uses: actions/checkout@v4
       - name: Bien dich cong cu
@@ -103,9 +105,9 @@ jobs:
         run: |
           F1=$(ls data/*.knd prev/*/*.knd 2>/dev/null | head -1)
           ./build/check_net out/net.bin $F1 2000 | tee out/check.log
-      - name: Tran thu NNUE moi vs HCE
+      - name: Tran thu NNUE moi vs HCE (chi khi vs_hce = 1)
         run: |
-          if [ "$VGAMES" -gt 0 ]; then
+          if [ "$VGAMES" -gt 0 ] && [ "$VSHCE" = "1" ]; then
             N=$(nproc); PER=$(( (VGAMES + N - 1) / N ))
             for i in $(seq 1 $N); do ./build/nngame $PER $VMS $((500+i)) out/net.bin 100 - 100 > out/m_$i.txt 2>&1 & done
             wait
