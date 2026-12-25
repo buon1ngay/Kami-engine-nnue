@@ -38,7 +38,7 @@ static void makeSample(const knd::Rec& r, bool mir, int nb, Sample& s) {
 }
 static inline float sig(float x) { return 1.f / (1.f + std::exp(-x)); }
 // pred theo he STM: y*SC/K (+ hce neu phan du)
-struct Fwd { float acc[2][256], y; };
+struct Fwd { float acc[2][512], y; };
 static float forward(const Net& N, const Sample& s, Fwd& f) {
   int H = N.H;
   for (int p = 0; p < 2; p++) { float* a = f.acc[p]; memcpy(a, N.b.data(), H * 4); for (int k = 0; k < s.nf[p]; k++) { const float* w = &N.W[(size_t)s.f[p][k] * H]; for (int i = 0; i < H; i++) a[i] += w[i]; } }
@@ -56,7 +56,7 @@ static void backSample(const Net& N, const Sample& s, const Fwd& f, double K, do
   g.loss += (p - t) * (p - t); g.n++;
   float dy = 2 * (p - t) * p * (1 - p) * SC / (float)K;
   const float* wo = &N.Wo[(size_t)s.bk * 2 * H]; float* gwo = &g.Wo[(size_t)s.bk * 2 * H]; g.bo[s.bk] += dy;
-  float da[2][256];
+  float da[2][512];
   for (int side = 0; side < 2; side++) { int p2 = side == 0 ? s.stm : (s.stm ^ 1); const float* a = f.acc[p2]; const float* w = wo + side * H; float* gw = gwo + side * H;
     for (int i = 0; i < H; i++) { float x = a[i]; if (x <= 0.f || x >= 1.f) { da[p2][i] = 0; if (x >= 1.f) gw[i] += dy * 1.f; continue; } gw[i] += dy * x * x; da[p2][i] = dy * w[i] * 2 * x; }
   }
@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
     else if (a == "-lambda") C.lambda = atof(nx()); else if (a == "-mode") C.mode = atoi(nx()); else if (a == "-batch") C.batch = atoi(nx()); else if (a == "-threads") C.threads = atoi(nx());
     else if (a == "-K") C.K = atof(nx()); else if (a == "-init") C.init = nx(); else if (a == "-inc") C.inc = nx(); else if (a == "-mix") C.mix = atoi(nx()); else if (a == "-on") C.on = atoi(nx());
     else if (a == "-seed") C.seed = atoi(nx()); else C.files.push_back(a); }
-  if (C.H % 8 || C.H > 256 || C.nb > NBMAX) { fprintf(stderr, "H phai chia het 8 va <=256, nb<=16\n"); return 2; }
+  if (C.H % 8 || C.H > 512 || C.nb > NBMAX) { fprintf(stderr, "H phai chia het 8 va <=512, nb<=16\n"); return 2; }
   vector<knd::Rec> train, val;
   for (auto& fn : C.files) { FILE* f = fopen(fn.c_str(), "rb"); if (!f) { perror(fn.c_str()); return 1; } vector<knd::Rec> v; knd::Rec r; while (fread(&r, sizeof r, 1, f) == 1) v.push_back(r); fclose(f);
     size_t nv = v.size() / 33; for (size_t i = 0; i < v.size(); i++) (i + nv >= v.size() ? val : train).push_back(v[i]); }
