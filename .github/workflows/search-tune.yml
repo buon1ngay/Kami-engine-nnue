@@ -1,0 +1,63 @@
+name: NNUE - chinh tham so tim kiem
+# Chinh 13 tham so cat tia/giam do sau cho engine DANG DUNG NNUE (SPSA tu dau). Ket qua: tuned_search.h (chep vao goc repo roi build-so).
+on:
+  workflow_dispatch:
+    inputs:
+      hours: {description: "So gio chinh (job gioi han 350 phut; de 4 la an toan)", default: "4"}
+      games: {description: "So van moi vong SPSA", default: "48"}
+      ms: {description: "ms moi nuoc khi chinh", default: "50"}
+      net: {description: "(tuy chon) mang .bin trong repo. De trong = mang dang nhung trong nnue_net.inc (nen de trong)", default: ""}
+      c0: {description: "Buoc nhieu loan SPSA", default: "0.10"}
+      a0: {description: "Toc do cap nhat SPSA", default: "0.03"}
+      vgames: {description: "So van kiem chung cuoi (mac dinh vs da chinh)", default: "300"}
+      vms: {description: "ms moi nuoc khi kiem chung", default: "100"}
+jobs:
+  tune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      HOURS: ${{ github.event.inputs.hours }}
+      GAMES: ${{ github.event.inputs.games }}
+      MS: ${{ github.event.inputs.ms }}
+      NET: ${{ github.event.inputs.net }}
+      C0: ${{ github.event.inputs.c0 }}
+      A0: ${{ github.event.inputs.a0 }}
+      VG: ${{ github.event.inputs.vgames }}
+      VMS: ${{ github.event.inputs.vms }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chuan bi mang
+        run: |
+          mkdir -p build
+          if [ -n "$NET" ]; then cp "$NET" build/net.bin; else
+          python3 - <<'PY'
+          import re
+          t = open('nnue_net.inc').read()
+          a = re.search(r'NNUE_DATA\[\]\s*=\s*\{(.*?)\};', t, re.S).group(1)
+          open('build/net.bin', 'wb').write(bytes(int(x) for x in a.replace('\n', '').split(',') if x.strip()))
+          PY
+          fi
+          ls -la build/net.bin; echo "CPU: $(nproc)"
+      - name: Bien dich cong cu
+        run: sh nnue/build_sgame.sh
+      - name: Thu nhanh (A = B = mac dinh, phai xap xi hoa)
+        run: |
+          echo "1 1 1 1 1 1 1 1 1 1 1 1 1" > build/p1.txt
+          ./build/sgame 4 30 5 build/net.bin build/p1.txt build/p1.txt
+      - name: Chinh SPSA
+        run: python3 -u nnue/stune.py run --net build/net.bin --hours "$HOURS" --games "$GAMES" --ms "$MS" --c0 "$C0" --a0 "$A0" 2>&1 | tee stune_out_log.txt
+      - name: Kiem chung (mac dinh vs da chinh)
+        run: |
+          python3 -u nnue/stune.py validate --net build/net.bin --games "$VG" --ms "$VMS"
+          { echo "### Chinh tham so tim kiem"; cat stune_out/validate_result.txt; echo; echo '```'; cat stune_out/tuned_search.h; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tham-so-tim-kiem
+          path: |
+            stune_out/params_best.json
+            stune_out/params_last.json
+            stune_out/tuned_search.h
+            stune_out/validate_result.txt
+            stune_out_log.txt
+          retention-days: 90

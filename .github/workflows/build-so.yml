@@ -4,7 +4,7 @@ name: build-so
 on:
   workflow_dispatch:
   push:
-    paths: ["engine.cpp", "engine.h", "tables.inc", "jni_bridge.cpp", "book.cpp", "book.h", "CMakeLists.txt", "tuned_params.h", "nnue.h", "nnue_simd.h", "nnue_net.inc"]
+    paths: ["engine.cpp", "engine.h", "tables.inc", "jni_bridge.cpp", "book.cpp", "book.h", "CMakeLists.txt", "tuned_params.h", "nnue.h", "nnue_simd.h", "nnue_net.inc", "tuned_search.h"]
 jobs:
   build:
     runs-on: ubuntu-latest
