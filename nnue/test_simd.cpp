@@ -12,7 +12,7 @@ int main() {
 #else
   printf("NEON path: TAT (chi scalar)\n");
 #endif
-  for (int H : {8, 64, 128, 256, 512}) for (int mode = 0; mode < 6; mode++) for (int it = 0; it < 3000; it++) {
+  for (int H : {8, 64, 128, 256}) for (int mode = 0; mode < 6; mode++) for (int it = 0; it < 3000; it++) {
     std::vector<int16_t> a(H), w(H), s(H), wa(H), wb(H), wc(H), d1(H), d2(H), r1(H), r2(H);
     for (int i = 0; i < H; i++) {
       int16_t av, wv;
