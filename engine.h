@@ -34,6 +34,7 @@ double evalPos(const char* b90, bool red, int ply, int chk /*-1 = tu tinh*/);
 double evalRedAt(const char* b90, int ply);
 #ifdef KAMI_TUNE
 void setTune(const double* p, int n);
+void setSearchTune(const double* p, int n);        // chi co khi bien dich -DKAMI_STUNE (cong cu tune tham so tim kiem): he so nhan 13 tham so, 1.0 = mac dinh
 int tuneCount();
 #endif
 double evalRedUtil(const char* b90, int ply);   // nhu evalRedAt nhung dung worker + khoa rieng: goi duoc luc dang tim kiem

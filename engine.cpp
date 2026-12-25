@@ -63,8 +63,23 @@ inline int32_t i32(double v){ return (int32_t)v; }   // = JS ToInt32 cho gia tri
 inline uint32_t U(int32_t x){return (uint32_t)x;}
 const int ECS=1<<17,ECM=ECS-1;
 const double LZM=200;
-const int FUTM[4]={0,80,150,220},LMPT[4]={0,10,16,24};
-const int QMAXD=12,QRECD=5,QCHKD=6; const double QDELTA=120;
+// ---- tham so TIM KIEM (cat tia/giam do sau). Ban that: hang so (hoac lay tu tuned_search.h neu co). Ban tune (-DKAMI_STUNE): doi duoc luc chay (setSearchTune).
+//  0-2 FUTM d=1..3 (80,150,220)  3-5 LMPT d=1..3 (10,16,24)  6 le tinh-diem/do-sau (30)  7 le null-move (150)  8 le razor d=1 (30)
+//  9 QDELTA (120)  10 nguong history giam LMR (800)  11 do sau tu do null-move R+1 (7)  12 he so bang LMR (1.0)
+const int SPN=13;
+static const double SPDEF[SPN]={80,150,220,10,16,24,30,150,30,120,800,7,1.0};
+#if defined(KAMI_STUNE)
+static double SPd[SPN]={80,150,220,10,16,24,30,150,30,120,800,7,1.0};
+#elif __has_include("tuned_search.h")
+#include "tuned_search.h"                 // KAMI_SP_VALUES {13 gia tri}
+static const double SPd[SPN]=KAMI_SP_VALUES;
+#else
+static const double* const SPd=SPDEF;
+#endif
+#define SPV(i) (SPd[i])
+#define FUTMV(d) SPV((d)-1)              /* d trong 1..3 */
+#define LMPTV(d) ((int)(SPV(2+(d))+0.5)) /* d trong 1..3 */
+const int QMAXD=12,QRECD=5,QCHKD=6;
 #define SELSORT(o,n,i) {int bi=i,bs=SCS[o+i];for(int j=i+1;j<n;j++)if(SCS[o+j]>bs){bs=SCS[o+j];bi=j;} \
   if(bi!=i){int tm=MVS[o+bi],ts=SCS[o+bi];MVS[o+bi]=MVS[o+i];SCS[o+bi]=SCS[o+i];MVS[o+i]=tm;SCS[o+i]=ts;}}
 
@@ -300,7 +315,7 @@ double qs(double al,double be,int ply,int qd,bool chk,int lt){
   n=gen(ply,true);
   for(int i=0;i<n;i++){SELSORT(o,n,i)
     int m=MVS[o+i],f=m&127,t=m>>7,cp=B[t],vv=VALN[cp&7];
-    if(st+vv+QDELTA<=a)continue;
+    if(st+vv+SPV(9)<=a)continue;
     if(qd>=QRECD&&t!=lt&&vv<VALN[B[f]&7])continue;
     int pc0=B[f];mk(m,ply);
     if(ownChk(s,f,t,pc0,false)){um(m,ply);continue;}
@@ -321,24 +336,24 @@ double ns(int d,double al,double be,int ply,bool nok,bool chk,int ext){
   if(chk&&ext<4){d++;ext++;}
   if(d<=0)return qs(al,be,ply,0,chk,-1);
   double sEv=-99999;
-  if(!chk&&d<3&&std::fabs(be-1)<MV-100){sEv=evS(false);double em=30*d;if(sEv-em>=be)return sEv-em;}
-  if(nok&&d>=3&&!chk&&attM(s)>=1&&fastS()+150>=be){
+  if(!chk&&d<3&&std::fabs(be-1)<MV-100){sEv=evS(false);double em=SPV(6)*d;if(sEv-em>=be)return sEv-em;}
+  if(nok&&d>=3&&!chk&&attM(s)>=1&&fastS()+SPV(7)>=be){
     if(sEv==-99999)sEv=evS(false);
     if(sEv>=be){
-      int R=2+(d>=7?1:0);
+      int R=2+(d>=(int)(SPV(11)+0.5)?1:0);
       uH1[ply]=H1;uH2[ply]=H2;H1^=ZS1;H2^=ZS2;STM^=1;capf=0;if(nnOn)nnPush(0,0,0,0);
       double nv=-ns(d-1-R,-be,-be+1,ply+1,false,false,ext);
       H1=uH1[ply];H2=uH2[ply];STM^=1;if(nnOn)nnN--;
       if(ABORT)return 0;
       if(nv>=be)return be;}}
-  if(!chk&&nok&&d==1){if(sEv==-99999)sEv=evS(false);double rz=sEv+30;if(rz<be){double q=qs(al,be,ply,0,false,-1);return q>rz?q:rz;}}
+  if(!chk&&nok&&d==1){if(sEv==-99999)sEv=evS(false);double rz=sEv+SPV(8);if(rz<be){double q=qs(al,be,ply,0,false,-1);return q>rz?q:rz;}}
   if(ttm==0&&d>=(pv?4:8)){
     capf=cf;ns(d-2,al,be,ply,false,chk,ext);if(ABORT)return 0;
     {int32_t m2=0,d2=0;if(ttProbe(h1,h2,m2,d2))ttm=m2;}}
   int o=ply*MS,n=gen(ply,false);
   if(ttm){for(int i=0;i<n;i++)if(MVS[o+i]==ttm){SCS[o+i]=2000000;break;}}
   bool doFut=false;
-  if(!chk&&d<4&&std::fabs(al)<MV-100){if(sEv==-99999)sEv=evS(false);doFut=sEv+FUTM[d]<=al;}
+  if(!chk&&d<4&&std::fabs(al)<MV-100){if(sEv==-99999)sEv=evS(false);doFut=sEv+FUTMV(d)<=al;}
   double best=-INF;int bm=0,flag=2,ms=0,nq=0;int qb=ply*64;
   for(int i=0;i<n;i++){
     SELSORT(o,n,i)
@@ -347,13 +362,13 @@ double ns(int d,double al,double be,int ply,bool nok,bool chk,int ext){
     if(ownChk(s,f,t,pc,chk)){um(m,ply);continue;}
     bool gc=givesChk(s,f,t);
     if(doFut&&ms>0&&!isCap&&!gc){um(m,ply);ms++;continue;}
-    if(!pv&&!chk&&d<=3&&!isCap&&!gc&&ms>=LMPT[d]&&HT[pc*90+t]<=0&&m!=KL0&&m!=KL1){um(m,ply);ms++;continue;}
+    if(!pv&&!chk&&d<=3&&!isCap&&!gc&&ms>=LMPTV(d)&&HT[pc*90+t]<=0&&m!=KL0&&m!=KL1){um(m,ply);ms++;continue;}
     capf=isCap?1:0;
     double v;
     if(ms==0){v=-ns(d-1,-be,-al,ply+1,true,gc,ext);}
     else{
       int rd=0;
-      if(d>=3&&ms>=3&&!isCap&&!chk&&!gc){rd=LMRT[(d>39?39:d)*64+(ms>63?63:ms)];if(!pv&&rd<1)rd=1;if(m==KL0||m==KL1)rd--;int hs=HT[pc*90+t];if(hs>800)rd--;else if(hs<0&&rd>0)rd++;if(pv&&rd>0)rd--;if(rd<0)rd=0;if(rd>d-2)rd=d-2;}
+      if(d>=3&&ms>=3&&!isCap&&!chk&&!gc){rd=(int)(LMRT[(d>39?39:d)*64+(ms>63?63:ms)]*SPV(12)+0.5);if(!pv&&rd<1)rd=1;if(m==KL0||m==KL1)rd--;int hs=HT[pc*90+t];if(hs>(int)SPV(10))rd--;else if(hs<0&&rd>0)rd++;if(pv&&rd>0)rd--;if(rd<0)rd=0;if(rd>d-2)rd=d-2;}
       v=-ns(d-1-rd,-al-1,-al,ply+1,true,gc,ext);
       if(rd>0&&v>al&&!ABORT){capf=isCap?1:0;v=-ns(d-1,-al-1,-al,ply+1,true,gc,ext);}
       if(v>al&&v<be&&!ABORT){capf=isCap?1:0;v=-ns(d-1,-be,-al,ply+1,true,gc,ext);}}
@@ -500,6 +515,9 @@ bool nnueLoad(const uint8_t*d,int n){if(g_active.load()>0)return false;bool ok=n
 bool nnueSet(int on,int mix){if(g_active.load()>0)return false;if(on>=0)nn::G_ON=on?1:0;if(mix>=0)nn::G_MIX=mix>200?200:mix;forAll([](Worker&w){w.ecClear();});ttWipe();age=0;return true;}
 int  nnueInfo(char*buf,int cap){std::string t=nn::info();if(cap<=0)return 0;int n=(int)t.size();if(n>cap-1)n=cap-1;memcpy(buf,t.data(),n);buf[n]=0;return n;}
 void ttClear(){ttWipe();age=0;}
+#ifdef KAMI_STUNE
+void setSearchTune(const double*p,int n){for(int i=0;i<SPN;i++)SPd[i]=SPDEF[i]*((i<n)?p[i]:1.0);forAll([](Worker&w){w.ecClear();});ttWipe();age=0;}
+#endif
 #ifdef KAMI_TUNE
 void setTune(const double*p,int n){for(int i=0;i<KT_N;i++)TP[i]=(i<n)?p[i]:1.0;tuneRebuild();forAll([](Worker&w){w.ecClear();});}
 int tuneCount(){return KT_N;}
