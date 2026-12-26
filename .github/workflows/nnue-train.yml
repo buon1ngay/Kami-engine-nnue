@@ -10,7 +10,7 @@ on:
       games_file: {description: "(tuy chon) tep van co dinh dang Book Tool trong repo, vi du nnue/van.txt. De trong = khong dung", default: ""}
       van_ms: {description: "ms moi nuoc khi gan nhan van co", default: "30"}
       van_depth: {description: "Do sau khi gan nhan van co", default: "6"}
-      hidden: {description: "Cot an H (256 hoac 512; toi da 512, chia het cho 8). Bi bo qua neu co init_net (lay H cua mang do)", default: "256"}
+      hidden: {description: "Cot an H (256 hoac 512; toi da 512, chia het cho 8). Co init_net: lay H cua mang do, TRU KHI hidden lon hon => mo rong mang (vd init 256 + hidden 512)", default: "256"}
       epochs: {description: "So epoch (du lieu nhieu thi 15-25 la du)", default: "20"}
       lr: {description: "Toc do hoc. Huan luyen tu dau: 2e-3. Huan luyen TIEP tu mang cu (co init_net): nen 5e-4 den 1e-3", default: "2e-3"}
       lambda: {description: "Ti trong nhan diem tim kiem (1.0) so voi ket qua van (0.0)", default: "1.0"}
