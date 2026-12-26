@@ -103,7 +103,15 @@ int main(int argc, char** argv) {
     C.K = bestK; printf("K tu dong = %.0f\n", C.K); }
   Net N; int mode = C.mode;
   if (!C.init.empty()) { FILE* f = fopen(C.init.c_str(), "rb"); if (!f) { perror("init"); return 1; } vector<uint8_t> d; uint8_t b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) d.insert(d.end(), b, b + n); fclose(f);
-    if (!dequant(d, N, mode)) { fprintf(stderr, "init sai\n"); return 1; } C.H = N.H; C.nb = N.nb; printf("tiep tuc tu %s (H=%d nb=%d mode=%d)\n", C.init.c_str(), N.H, N.nb, mode); }
+    int wantH = C.H;
+    if (!dequant(d, N, mode)) { fprintf(stderr, "init sai\n"); return 1; } C.H = N.H; C.nb = N.nb;
+    if (wantH > N.H && wantH <= 512 && wantH % 8 == 0) {   // MO RONG: chep mang nho vao dau mang lon, no-ron moi: W ngau nhien nho, Wo = 0 => dau ra khong doi luc bat dau
+      int H0 = N.H, H1 = wantH; Net M; M.H = H1; M.nb = N.nb; M.W.assign((size_t)NIN * H1, 0); M.b.assign(H1, 0); M.Wo.assign((size_t)N.nb * 2 * H1, 0); M.bo = N.bo;
+      std::normal_distribution<float> nw(0.f, 0.08f);
+      for (int f = 0; f < NIN; f++) { for (int i = 0; i < H0; i++) M.W[(size_t)f * H1 + i] = N.W[(size_t)f * H0 + i]; for (int i = H0; i < H1; i++) M.W[(size_t)f * H1 + i] = nw(rng); }
+      for (int i = 0; i < H0; i++) M.b[i] = N.b[i];
+      for (int k = 0; k < N.nb; k++) for (int p = 0; p < 2; p++) for (int i = 0; i < H0; i++) M.Wo[(size_t)k * 2 * H1 + (size_t)p * H1 + i] = N.Wo[(size_t)k * 2 * H0 + (size_t)p * H0 + i];
+      N = M; C.H = H1; printf("MO RONG mang %d -> %d no-ron (khoi tao tu mang cu)\n", H0, H1); } printf("tiep tuc tu %s (H=%d nb=%d mode=%d)\n", C.init.c_str(), N.H, N.nb, mode); }
   else N.init(C.H, C.nb, rng);
   Adam aW, ab, aWo, abo; aW.init(N.W.size()); ab.init(N.b.size()); aWo.init(N.Wo.size()); abo.init(N.bo.size());
   int T = std::max(1, C.threads); vector<Grad> G(T); for (auto& g : G) g.init(N.H, N.nb);
