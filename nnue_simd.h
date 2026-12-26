@@ -29,7 +29,7 @@ static inline void mv2(int16_t* d, const int16_t* s, const int16_t* wb, const in
   for (int i = 0; i < H; i++) d[i] = (int16_t)(s[i] + wb[i] - wa[i] - wc[i]);
 #endif
 }
-// sum_i clamp(a[i],0,255)^2 * w[i]   (scalar: cong int32 theo khoi 64 roi sang int64 - an toan voi |w|<=127, H<=256)
+// sum_i clamp(a[i],0,255)^2 * w[i]   (scalar: cong int32 theo khoi 64 roi sang int64 - an toan voi |w|<=128, moi khoi 64 <= 5.3e8)
 static inline int64_t dotScalar(const int16_t* a, const int16_t* w, int H) {
   int64_t raw = 0;
   for (int i0 = 0; i0 < H; i0 += 64) {
@@ -40,7 +40,7 @@ static inline int64_t dotScalar(const int16_t* a, const int16_t* w, int H) {
   return raw;
 }
 // safe = (max|w| <= 128): khi do c*w vua trong int16 (255*128=32640) nen NEON dung (c*w)*c bang phep nhan 16 bit + cong tich 32 bit.
-// Moi lan cong <= 255*255*128 = 8.3e6, moi lane cong <= H/4 = 64 so hang => <= 5.3e8 < 2^31: khong tran.
+// Moi lan cong <= 255*255*128 = 8.3e6, moi lane cong <= H/4 so hang (H=512: 128) => <= 1.07e9 < 2^31: khong tran.
 static inline int64_t dot(const int16_t* a, const int16_t* w, int H, bool safe) {
 #ifdef KAMI_NEON
   if (safe) {

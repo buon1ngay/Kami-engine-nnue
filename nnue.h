@@ -10,7 +10,7 @@
 #include <string>
 #include <cstdio>
 namespace nn {
-static const int NIN = 1260, QA = 255, QB = 64, SC = 400, HMAX = 256, NBMAX = 16;
+static const int NIN = 1260, QA = 255, QB = 64, SC = 400, HMAX = 512, NBMAX = 16;
 struct Net {
   bool ok = false, wsafe = false; int H = 0, nb = 0, mode = 0;          // mode 0: tuyet doi (thay HCE), 1: phan du (cong vao HCE)
   std::vector<int16_t> fw, fb, ow; std::vector<int32_t> ob;
