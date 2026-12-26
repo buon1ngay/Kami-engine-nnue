@@ -24,7 +24,7 @@ int main(int argc,char**argv){
   while(cnt<lim&&fread(&r,sizeof r,1,g)==1){
     char bd[91];knd::unpackBoard(r.pk,bd);bool red=r.flags&1;int stm=red?0:1;
     // float tham chieu (don vi nguyen: acc, w, ob da la so nguyen -> chia cho he so luong tu)
-    double acc[2][256];int att=0;for(int q=0;q<2;q++)for(int i=0;i<H;i++)acc[q][i]=fb[i];
+    double acc[2][512];int att=0;for(int q=0;q<2;q++)for(int i=0;i<H;i++)acc[q][i]=fb[i];
     uint8_t cd[90];knd::unpackCodes(r.pk,cd);
     for(int sq=0;sq<90;sq++){int pc=cd[sq];if(!pc)continue;int t=pc&7;if(t==1||t==2||t==6)att++;
       for(int q=0;q<2;q++){int s=pc>>3,rt=(s==q?0:7)+t-1;int qq=q?(9-sq/9)*9+sq%9:sq;const float*w=&W[(size_t)(rt*90+qq)*H];for(int i=0;i<H;i++)acc[q][i]+=w[i];}}
