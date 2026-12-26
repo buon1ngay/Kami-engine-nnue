@@ -3,6 +3,8 @@ name: build-so
 # Neu thu muc du an nam trong thu muc con cua repo: sua "working-directory: ." thanh "working-directory: ten-thu-muc".
 on:
   workflow_dispatch:
+    inputs:
+      net_inc: {description: "(tuy chon) duong dan .inc trong repo de build THU, vd nnue/net/nnue_net_512_v1.inc. De trong = dung nnue_net.inc o thu muc goc. Khong ghi de tep nao trong repo.", default: ""}
   push:
     paths: ["engine.cpp", "engine.h", "tables.inc", "jni_bridge.cpp", "book.cpp", "book.h", "CMakeLists.txt", "tuned_params.h", "nnue.h", "nnue_simd.h", "nnue_net.inc", "tuned_search.h"]
 jobs:
@@ -13,6 +15,10 @@ jobs:
         working-directory: .
     steps:
       - uses: actions/checkout@v4
+      - name: Chon mang NNUE de build (tuy chon)
+        env: {NET_INC: "${{ github.event.inputs.net_inc }}"}
+        run: |
+          if [ -n "$NET_INC" ]; then test -f "$NET_INC" || { echo "Khong thay $NET_INC"; exit 1; }; cp "$NET_INC" nnue_net.inc; echo "Build THU voi mang: $NET_INC"; else echo "Dung nnue_net.inc goc"; fi
       - name: Trong so dang dung
         run: |
           if [ -f tuned_params.h ]; then echo "DUNG trong so da tune:"; cat tuned_params.h; else echo "Khong co tuned_params.h => trong so goc"; fi
@@ -67,5 +73,5 @@ jobs:
           test "$n" -ge 24
       - uses: actions/upload-artifact@v4
         with:
-          name: kamiengine-so
+          name: ${{ github.event.inputs.net_inc != '' && 'kamiengine-so-thu' || 'kamiengine-so' }}
           path: libs/
