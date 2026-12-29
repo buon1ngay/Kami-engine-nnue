@@ -160,21 +160,32 @@ struct Worker {
   double OPA=0,OPB=0;
   // ---- NNUE: tich luy tang dan, tinh luoi (chi tinh khi can danh gia). nnN = so delta dang ap dung tu goc.
   static const int NNP=MAXP+12;
-  int nnN=0; bool nnOn=false; bool nnV[NNP]; struct NDl{int8_t f,t,pc,cp;} nnD[NNP];
+  int nnN=0; bool nnOn=false; struct NDl{int8_t f,t,pc,cp;} nnD[NNP];
+  // theo tung goc nhin p: nnVp = da tinh; nnKB = nhom o-tuong (km) cua goc nhin p tai nut do; nnRf[k][p] = nuoc k lam doi nhom/lat cua p => phai tinh lai tu ban co
+  bool nnVp[NNP][2]; bool nnRf[NNP][2]; int8_t nnKB[NNP][2];
   int16_t nnA[NNP*2*nn::HMAX];
-  inline void nnPush(int f,int t,int pc,int cp){nnD[nnN].f=(int8_t)f;nnD[nnN].t=(int8_t)t;nnD[nnN].pc=(int8_t)pc;nnD[nnN].cp=(int8_t)cp;nnN++;nnV[nnN]=false;}
-  void nnFull(){const nn::Net&N=nn::G;int H=N.H;int16_t*a=nnA;for(int p=0;p<2;p++){int16_t*q=a+p*H;memcpy(q,N.fb.data(),H*2);
-      for(int sq=0;sq<90;sq++){int pc=B[sq];if(!pc)continue;const int16_t*w=&N.fw[(size_t)nn::fidx(p,pc,sq)*H];for(int i=0;i<H;i++)q[i]+=w[i];}}nnV[0]=true;nnN=0;}
-  void nnMat(){const nn::Net&N=nn::G;int H=N.H,k=nnN;while(!nnV[k])k--;
-    for(;k<nnN;k++){const int16_t*src=nnA+(size_t)k*2*H;int16_t*dst=nnA+(size_t)(k+1)*2*H;const NDl&d=nnD[k];
-      if(!d.pc)memcpy(dst,src,(size_t)2*H*2);   // nuoc rong (null-move): chi sao chep
-      else for(int p=0;p<2;p++){const int16_t*wa=&N.fw[(size_t)nn::fidx(p,d.pc,d.f)*H];const int16_t*wb=&N.fw[(size_t)nn::fidx(p,d.pc,d.t)*H];
-          if(d.cp)nn::mv2(dst+p*H,src+p*H,wb,wa,&N.fw[(size_t)nn::fidx(p,d.cp,d.t)*H],H);else nn::mv1(dst+p*H,src+p*H,wb,wa,H);}
-      nnV[k+1]=true;}}
+  inline void nnPush(int f,int t,int pc,int cp){nnD[nnN].f=(int8_t)f;nnD[nnN].t=(int8_t)t;nnD[nnN].pc=(int8_t)pc;nnD[nnN].cp=(int8_t)cp;
+    const int8_t*o=nnKB[nnN];int8_t*n=nnKB[nnN+1];n[0]=o[0];n[1]=o[1];nnRf[nnN][0]=nnRf[nnN][1]=false;
+    const int kb=nn::G.kb;
+    if(kb>1){if(pc&&(pc&7)==5){int s=pc>>3,k=nn::kbm(s,t,kb);if(k!=o[s]){n[s]=(int8_t)k;nnRf[nnN][s]=true;}}
+             if(cp&&(cp&7)==5)nnRf[nnN][cp>>3]=true;}
+    nnN++;nnVp[nnN][0]=nnVp[nnN][1]=false;}
+  void nnRefP(int p){const nn::Net&N=nn::G;int H=N.H;int km=nn::kbm(p,kingSq[p],N.kb);nnKB[nnN][p]=(int8_t)km;int16_t*q=nnA+((size_t)nnN*2+p)*H;memcpy(q,N.fb.data(),H*2);
+      for(int sq=0;sq<90;sq++){int pc=B[sq];if(!pc)continue;const int16_t*w=&N.fw[(size_t)nn::fidxK(p,pc,sq,km)*H];for(int i=0;i<H;i++)q[i]+=w[i];}nnVp[nnN][p]=true;}
+  void nnFull(){nnN=0;nnRefP(0);nnRefP(1);}
+  void nnMatP(int p){if(nnVp[nnN][p])return;const nn::Net&N=nn::G;int H=N.H,k=nnN;
+    while(!nnVp[k][p]){if(nnRf[k-1][p]){nnRefP(p);return;}k--;}
+    const int km=nnKB[k][p];
+    for(;k<nnN;k++){const int16_t*src=nnA+((size_t)k*2+p)*H;int16_t*dst=nnA+((size_t)(k+1)*2+p)*H;const NDl&d=nnD[k];
+      if(!d.pc)memcpy(dst,src,(size_t)H*2);   // nuoc rong (null-move): chi sao chep
+      else{const int16_t*wa=&N.fw[(size_t)nn::fidxK(p,d.pc,d.f,km)*H];const int16_t*wb=&N.fw[(size_t)nn::fidxK(p,d.pc,d.t,km)*H];
+          if(d.cp)nn::mv2(dst,src,wb,wa,&N.fw[(size_t)nn::fidxK(p,d.cp,d.t,km)*H],H);else nn::mv1(dst,src,wb,wa,H);}
+      nnVp[k+1][p]=true;}}
+  void nnMat(){nnMatP(0);nnMatP(1);}
   // diem NNUE (cp) theo goc nhin ben Do
   double nnRed(){nnMat();const nn::Net&N=nn::G;int H=N.H;const int16_t*A=nnA+(size_t)nnN*2*H;const int16_t*us=A+STM*H,*th=A+(STM^1)*H;
 #ifdef KAMI_NN_VERIFY   // kiem thu: tich luy tang dan phai bang tinh lai tu dau
-    {int16_t t[2*nn::HMAX];for(int p=0;p<2;p++){int16_t*q=t+p*H;memcpy(q,N.fb.data(),H*2);for(int sq=0;sq<90;sq++){int pc=B[sq];if(!pc)continue;const int16_t*w=&N.fw[(size_t)nn::fidx(p,pc,sq)*H];for(int i=0;i<H;i++)q[i]+=w[i];}}
+    {int16_t t[2*nn::HMAX];for(int p=0;p<2;p++){int16_t*q=t+p*H;memcpy(q,N.fb.data(),H*2);const int km=nn::kbm(p,kingSq[p],N.kb);for(int sq=0;sq<90;sq++){int pc=B[sq];if(!pc)continue;const int16_t*w=&N.fw[(size_t)nn::fidxK(p,pc,sq,km)*H];for(int i=0;i<H;i++)q[i]+=w[i];}}
      if(memcmp(t,A,(size_t)2*H*2)){fprintf(stderr,"NN: tich luy lech so voi tinh lai (nnN=%d)\n",nnN);abort();}}
 #endif
     const int16_t*w=&N.ow[(size_t)nn::bucket(att,N.nb)*2*H];

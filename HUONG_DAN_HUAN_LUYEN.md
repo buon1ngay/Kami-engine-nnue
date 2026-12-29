@@ -178,25 +178,56 @@ Chạy: Actions → **NNUE - chinh tham so tim kiem** → Run workflow:
 
 Lưu ý: nếu sau này đổi mạng NNUE khác nhiều, nên chỉnh lại. Mức tăng thường nhỏ (vài Elo đến vài chục Elo); đừng tin con số khi sai số lớn hơn nó.
 
-## 9. Thử mạng H=512 (mạng lớn gấp đôi)
+## 9. Mạng H=512
 
 Engine/trainer/check_net hỗ trợ H=512 (HMAX=512). File `.bin` ≈ 1.31 MB, `nnue_net.inc` ≈ 4.1 MB. Mạng 256 vẫn chạy y như cũ.
 
-**Chạy huấn luyện (từ đầu, không kế thừa được từ mạng 256):**
+**Cách khuyên dùng: MỞ RỘNG từ v6 (không học từ đầu).** Học từ đầu 20 epoch cho kết quả rất yếu (37.8%, val loss còn cao hơn HCE). Mở rộng chép trọng số v6 vào 256 nơ-ron đầu, 256 nơ-ron mới có trọng số ra = 0 nên mạng bắt đầu đúng bằng v6 rồi học thêm.
 
 | Ô | Giá trị |
 |---|---|
 | minutes | `0` |
 | hidden | `512` |
-| init_net | **để trống** (bắt buộc: có init_net thì H bị lấy theo mạng đó) |
+| init_net | `nnue/net/net_256_v6.bin` (H nhỏ hơn hidden => tự mở rộng; log in "MO RONG mang 256 -> 512") |
 | compare_net | `nnue/net/net_256_v6.bin` |
-| prev_runs | tất cả các vòng có dữ liệu (càng nhiều càng tốt, RAM ~7 GB ≈ 50 triệu vị trí) |
+| prev_runs | 2–3 vòng dữ liệu (RAM ~7 GB, ≈50 triệu vị trí; 512 chậm ~2x) |
 | prev_max_files | `2` |
-| epochs | `20` |
-| lr | `2e-3` |
+| epochs | `12` |
+| lr | `5e-4` |
 | lambda | `1.0` |
-| vgames | `200`, vms `100`, vs_hce `0` |
+| vgames / vms / vs_hce | `200` / `100` / `0` |
 
-Các ô còn lại để mặc định. Huấn luyện chậm khoảng 2 lần (21 triệu vị trí ≈ 80 s/epoch).
+Thay mạng chỉ khi thắng v6 ≥ 55% (200 ván) VÀ đo tốc độ trong app chấp nhận được (512 chậm hơn khoảng 25%/nút).
 
-**Đánh giá:** chỉ thay nếu đấu v6 ≥ 55% với 200 ván VÀ đo tốc độ trong app không giảm quá nhiều (dự kiến chậm hơn khoảng 25%). Cách thử: upload `nnue_net.inc` của lần 512 lên repo (ghi đè), build-so, đo tốc độ. Muốn quay lại 256: upload lại `nnue_net.inc` của v6.
+**Thử trong app không ghi đè 256:** upload `nnue_net.inc` của lần 512 thành `nnue/net/nnue_net_512_v1.inc`, rồi Actions → build-so → Run workflow, ô `net_inc` = đường dẫn đó. Artifact ra là `kamiengine-so-thu`.
+
+## 10. Đặc trưng theo ô TƯỚNG (kb=6) — thay đổi kiến trúc mạng
+
+Mạng cũ (kb=1) chỉ biết "quân nào ở ô nào". Mạng kb=6 còn biết tướng của mỗi bên đang ở đâu: 6 nhóm = 3 hàng × 2 cột (cột 3 và 5 gộp bằng đối xứng trái-phải, cột 4 riêng), như cách Pikafish/Stockfish phân nhóm theo vị trí vua. Cùng tốc độ với mạng cùng H (khác biệt chỉ khi tướng đổi nhóm: tính lại bộ tích lũy cho phía đó).
+
+**Kích thước:** H=256, kb=6: `.bin` ≈ 3.9 MB, `nnue_net.inc` ≈ 12.4 MB (upload web < 25 MB vẫn được). H=512 + kb=6 ≈ 7.7 MB / 25 MB nên tạm dùng H=256.
+
+**Chạy lần đầu (khởi tạo từ v6 256, tự sao chép trọng số sang 6 nhóm):**
+
+| Ô | Giá trị |
+|---|---|
+| minutes | `210` |
+| ms / depth | `30` / `6` |
+| rand_plies | `14` |
+| gen_with_net | `1` |
+| hidden | `256` |
+| **kb** | **`6`** |
+| init_net | `nnue/net/net_256_v6.bin` |
+| compare_net | `nnue/net/net_256_v6.bin` |
+| prev_runs | 3 run gần nhất có dữ liệu |
+| prev_max_files | `2` |
+| epochs | `8` |
+| lr | `5e-4` (6 nhóm cần học lại, lr cao hơn 2e-4) |
+| lambda | `0.75` |
+| vgames / vms / vs_hce | `300` / `100` / `0` |
+
+Log phải có dòng `THEM NHOM O-TUONG: kb 1 -> 6`. Val loss ban đầu xấp xỉ v6 (lệch nhỏ vì phép gập trái-phải không đối xứng hoàn toàn).
+
+**Các vòng sau:** `init_net` = mạng kb=6 mới nhất (đã có `kb=6` trong header nên không cần đổi gì), `hidden` giữ 256, `kb` để `6`. Mạng kb=6 là định dạng mới; mạng kb=1 cũ vẫn nạp được.
+
+**Mạng kb=6 cần nhiều dữ liệu hơn** (mỗi nhóm chỉ thấy ~1/6 vị trí), nên lấy `prev_runs` đủ lớn (~50–70 triệu vị trí).
