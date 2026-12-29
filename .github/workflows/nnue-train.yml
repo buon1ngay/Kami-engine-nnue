@@ -19,6 +19,7 @@ on:
       gen_with_net: {description: "Sinh du lieu bang chinh mang init_net (vong 2 tro di): 1/0", default: "0"}
       extra_data: {description: "(tuy chon) tep .knd co san trong repo (cach nhau bang dau cach)", default: ""}
       prev_runs: {description: "(tuy chon) so ID cac lan chay truoc (trong URL .../actions/runs/ID) de NAP LAI du lieu .knd cua chung ngay tren GitHub, khong can upload. Cach nhau dau cach", default: ""}
+      rand_plies: {description: "So nuoc NGAU NHIEN toi da o dau moi van tu choi (mac dinh 8 = 2..8 nuoc; tang 12-16 => khai cuoc da dang hon)", default: "8"}
       prev_max_files: {description: "So tep .knd toi da lay tu MOI lan chay truoc (moi tep ~340MB; RAM may chu ~7GB nen de 1-2)", default: "2"}
       compare_net: {description: "(tuy chon) mang cu trong repo de dau voi mang moi, vi du nnue/net/net_256_v0.bin", default: "nnue/net/net_256_v0.bin"}
       vgames: {description: "So van moi tran thu (vs HCE va vs compare_net; 0 = bo qua)", default: "80"}
@@ -48,6 +49,7 @@ jobs:
       EXTRA: ${{ github.event.inputs.extra_data }}
       PREV: ${{ github.event.inputs.prev_runs }}
       PREVMAX: ${{ github.event.inputs.prev_max_files }}
+      RANDP: ${{ github.event.inputs.rand_plies }}
       CMP: ${{ github.event.inputs.compare_net }}
       VGAMES: ${{ github.event.inputs.vgames }}
       VMS: ${{ github.event.inputs.vms }}
@@ -73,7 +75,7 @@ jobs:
             N=$(nproc)
             if [ "$GENNET" = "1" ] && [ -n "$INIT" ]; then export KAMI_NET="$INIT"; fi
             for i in $(seq 1 $N); do
-              ( timeout ${MIN}m ./build/gen_data selfplay 100000000 $MS $DEPTH $((1000+i)) data/sp_$i.knd 8 > data/gen_$i.log 2>&1 || true ) &
+              ( timeout ${MIN}m ./build/gen_data selfplay 100000000 $MS $DEPTH $((1000+i)) data/sp_$i.knd ${RANDP:-8} > data/gen_$i.log 2>&1 || true ) &
             done
             wait
           fi
@@ -88,7 +90,9 @@ jobs:
         run: |
           mkdir -p prev
           for id in $PREV; do
-            gh run download "$id" -n nnue-du-lieu-knd -D "prev/$id" --repo "${{ github.repository }}"
+            if ! gh run download "$id" -n nnue-du-lieu-knd -D "prev/$id" --repo "${{ github.repository }}"; then
+              echo "!!! BO QUA run $id: khong co artifact nnue-du-lieu-knd (run minutes=0, het han, hoac khong phai run nnue-train)"; rm -rf "prev/$id"; continue
+            fi
             ls -la "prev/$id"
             # chi giu PREVMAX tep dau tien de khong het RAM/thoi gian
             n=0; for f in $(ls prev/$id/*.knd 2>/dev/null); do n=$((n+1)); if [ $n -gt ${PREVMAX:-2} ]; then rm -f "$f"; fi; done
