@@ -14,8 +14,8 @@ static const int NIN=1260,QA=255,QB=64,SC=400;
 int main(int argc,char**argv){
   if(argc<3){fprintf(stderr,"dung: check_net net.bin data.knd [n]\n");return 2;}
   FILE*f=fopen(argv[1],"rb");if(!f){perror("net");return 1;}vector<uint8_t> d;uint8_t b[65536];size_t n;while((n=fread(b,1,sizeof b,f))>0)d.insert(d.end(),b,b+n);fclose(f);
-  int H,nb,mode;{int32_t h[7];memcpy(h,d.data()+4,28);H=h[0];nb=h[1];mode=h[3];}
-  const uint8_t*p=d.data()+36;vector<float> W(NIN*H),fb(H),Wo(nb*2*H),bo(nb);
+  int H,nb,mode,nin;{int32_t h[7];memcpy(h,d.data()+4,28);H=h[0];nb=h[1];nin=h[2];mode=h[3];}const int kb=nin/NIN;
+  const uint8_t*p=d.data()+36;vector<float> W((size_t)nin*H),fb(H),Wo(nb*2*H),bo(nb);
   auto r16=[&](){int16_t v;memcpy(&v,p,2);p+=2;return v;};
   for(auto&x:W)x=r16();for(auto&x:fb)x=r16();for(auto&x:Wo)x=r16();for(auto&x:bo){int32_t v;memcpy(&v,p,4);p+=4;x=(float)v;}
   kami::init();kami::setThreads(1);if(!kami::nnueLoad(d.data(),(int)d.size())){fprintf(stderr,"nap mang that bai\n");return 1;}kami::nnueSet(1,100);
@@ -26,8 +26,10 @@ int main(int argc,char**argv){
     // float tham chieu (don vi nguyen: acc, w, ob da la so nguyen -> chia cho he so luong tu)
     double acc[2][512];int att=0;for(int q=0;q<2;q++)for(int i=0;i<H;i++)acc[q][i]=fb[i];
     uint8_t cd[90];knd::unpackCodes(r.pk,cd);
+    int km[2]={0,0};   // tham chieu doc lap: nhom o-tuong cua moi goc nhin (khong goi ham cua engine)
+    if(kb>1)for(int sq=0;sq<90;sq++){int pc=cd[sq];if((pc&7)!=5)continue;int q=pc>>3,rr=sq/9,c=sq%9;if(q)rr=9-rr;if(rr>2)rr=2;if(rr<0)rr=0;int m=c>4;int cc=m?8-c:c;if(cc<3)cc=3;if(cc>4)cc=4;km[q]=(rr*2+(cc-3))*2+m;}
     for(int sq=0;sq<90;sq++){int pc=cd[sq];if(!pc)continue;int t=pc&7;if(t==1||t==2||t==6)att++;
-      for(int q=0;q<2;q++){int s=pc>>3,rt=(s==q?0:7)+t-1;int qq=q?(9-sq/9)*9+sq%9:sq;const float*w=&W[(size_t)(rt*90+qq)*H];for(int i=0;i<H;i++)acc[q][i]+=w[i];}}
+      for(int q=0;q<2;q++){int s=pc>>3,rt=(s==q?0:7)+t-1;int r=sq/9,c=sq%9;if(km[q]&1)c=8-c;int qq=q?(9-r)*9+c:r*9+c;const float*w=&W[(size_t)((km[q]>>1)*NIN+rt*90+qq)*H];for(int i=0;i<H;i++)acc[q][i]+=w[i];}}
     int bk=(min(att,12)*nb)/13;if(bk>=nb)bk=nb-1;double raw=0;
     for(int i=0;i<H;i++){double c=min<double>(QA,max<double>(0,acc[stm][i]));raw+=Wo[bk*2*H+i]*c*c;}
     for(int i=0;i<H;i++){double c=min<double>(QA,max<double>(0,acc[stm^1][i]));raw+=Wo[bk*2*H+H+i]*c*c;}

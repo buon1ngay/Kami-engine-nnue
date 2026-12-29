@@ -1,5 +1,5 @@
 // train.cpp - Huan luyen NNUE cho KamiEngine bang C++ (khong can torch).
-//   train <out.bin> [-H 256] [-nb 8] [-epochs 30] [-lr 1e-3] [-lambda 0.7] [-mode 0|1] [-batch 16384]
+//   train <out.bin> [-H 256] [-kb 1|6] [-nb 8] [-epochs 30] [-lr 1e-3] [-lambda 0.7] [-mode 0|1] [-batch 16384]
 //         [-threads 2] [-K 0(tu dong)] [-init net.bin] [-inc nnue_net.inc] [-mix 100] [-on 1] [-seed 1] data1.knd data2.knd ...
 // Du lieu .knd sinh boi gen_data (tu choi tu danh / ngan nhan ban van theo dinh dang Book Tool). Xem knd.h.
 #include "knd.h"
@@ -15,25 +15,31 @@
 #include <chrono>
 using std::vector;
 static const int NIN = 1260, QA = 255, QB = 64, SC = 400, NBMAX = 16;
-struct Cfg { int H = 256, nb = 8, epochs = 30, batch = 16384, threads = 2, mode = 0, seed = 1, mix = 100, on = 1; double lr = 1e-3, lambda = 0.7, K = 0; std::string out, init, inc; vector<std::string> files; };
-static int fidx(int persp, int pc, int sq, bool mir) {
-  int s = pc >> 3, t = (pc & 7) - 1, rt = (s == persp ? 0 : 7) + t; int r = sq / 9, c = sq % 9; if (mir) c = 8 - c;
-  int q = persp ? (9 - r) * 9 + c : r * 9 + c; return rt * 90 + q;
+struct Cfg { int kb = 1, H = 256, nb = 8, epochs = 30, batch = 16384, threads = 2, mode = 0, seed = 1, mix = 100, on = 1; double lr = 1e-3, lambda = 0.7, K = 0; std::string out, init, inc; vector<std::string> files; };
+// km = nhom o-tuong*2 + co lat trai-phai (xem nnue.h: kbm/fidxK). mir = lat ban de tang cuong du lieu. kb=1: khong nhom.
+static int kbmT(int persp, int r, int c, int kb) {   // (r,c) = o tuong sau khi (neu can) lat ban
+  if (kb <= 1) return 0; int rr = persp ? 9 - r : r; if (rr < 0) rr = 0; if (rr > 2) rr = 2;
+  int m = c > 4; int cc = m ? 8 - c : c; if (cc < 3) cc = 3; if (cc > 4) cc = 4; return (rr * 2 + (cc - 3)) * 2 + m;
+}
+static int fidx(int persp, int pc, int sq, bool mir, int km) {
+  int s = pc >> 3, t = (pc & 7) - 1, rt = (s == persp ? 0 : 7) + t; int r = sq / 9, c = sq % 9; if (mir) c = 8 - c; if (km & 1) c = 8 - c;
+  int q = persp ? (9 - r) * 9 + c : r * 9 + c; return (km >> 1) * NIN + rt * 90 + q;
 }
 static int bucketOf(int att, int nb) { int a = att > 12 ? 12 : att; int b = (a * nb) / 13; return b >= nb ? nb - 1 : b; }
 struct Net {
-  int H, nb; vector<float> W, b, Wo, bo;   // W[NIN*H], b[H], Wo[nb*2H], bo[nb]
-  void init(int H_, int nb_, std::mt19937& g) {
-    H = H_; nb = nb_; W.assign((size_t)NIN * H, 0); b.assign(H, 0); Wo.assign((size_t)nb * 2 * H, 0); bo.assign(nb, 0);
+  int H, nb, kb = 1; vector<float> W, b, Wo, bo;   // W[NIN*kb*H], b[H], Wo[nb*2H], bo[nb]
+  void init(int H_, int nb_, int kb_, std::mt19937& g) {
+    H = H_; nb = nb_; kb = kb_; W.assign((size_t)NIN * kb * H, 0); b.assign(H, 0); Wo.assign((size_t)nb * 2 * H, 0); bo.assign(nb, 0);
     std::normal_distribution<float> n1(0.f, 0.08f), n2(0.f, 0.06f);
     for (auto& x : W) x = n1(g); for (auto& x : Wo) x = n2(g);
   }
 };
 struct Sample { int nf[2]; int16_t f[2][32]; int stm, bk; float hce; float scoreT, res; };
-static void makeSample(const knd::Rec& r, bool mir, int nb, Sample& s) {
-  uint8_t bd[90]; knd::unpackCodes(r.pk, bd); s.nf[0] = s.nf[1] = 0; int att = 0;
+static void makeSample(const knd::Rec& r, bool mir, int nb, int kb, Sample& s) {
+  uint8_t bd[90]; knd::unpackCodes(r.pk, bd); s.nf[0] = s.nf[1] = 0; int att = 0; int km[2] = {0, 0};
+  if (kb > 1) for (int sq = 0; sq < 90; sq++) { int pc = bd[sq]; if ((pc & 7) == 5) { int c = sq % 9; if (mir) c = 8 - c; km[pc >> 3] = kbmT(pc >> 3, sq / 9, c, kb); } }
   for (int sq = 0; sq < 90; sq++) { int pc = bd[sq]; if (!pc) continue; int t = pc & 7; if (t == 1 || t == 2 || t == 6) att++;
-    for (int p = 0; p < 2; p++) if (s.nf[p] < 32) s.f[p][s.nf[p]++] = (int16_t)fidx(p, pc, sq, mir); }
+    for (int p = 0; p < 2; p++) if (s.nf[p] < 32) s.f[p][s.nf[p]++] = (int16_t)fidx(p, pc, sq, mir, km[p]); }
   s.stm = (r.flags & 1) ? 0 : 1; s.bk = bucketOf(att, nb); s.hce = r.hce; s.scoreT = r.score; s.res = r.result;
 }
 static inline float sig(float x) { return 1.f / (1.f + std::exp(-x)); }
@@ -48,7 +54,7 @@ static float forward(const Net& N, const Sample& s, Fwd& f) {
   f.y = y; return y;
 }
 struct Grad { vector<float> W, b, Wo, bo; double loss = 0; long n = 0;
-  void init(int H, int nb) { W.assign((size_t)NIN * H, 0); b.assign(H, 0); Wo.assign((size_t)nb * 2 * H, 0); bo.assign(nb, 0); loss = 0; n = 0; }
+  void init(int H, int nb, int kb) { W.assign((size_t)NIN * kb * H, 0); b.assign(H, 0); Wo.assign((size_t)nb * 2 * H, 0); bo.assign(nb, 0); loss = 0; n = 0; }
   void zero() { std::fill(W.begin(), W.end(), 0.f); std::fill(b.begin(), b.end(), 0.f); std::fill(Wo.begin(), Wo.end(), 0.f); std::fill(bo.begin(), bo.end(), 0.f); loss = 0; n = 0; } };
 static double targetOf(const Sample& s, double K, double lam) { return lam * sig((float)(s.scoreT / K)) + (1 - lam) * (0.5 * (s.res + 1)); }
 static void backSample(const Net& N, const Sample& s, const Fwd& f, double K, double lam, int mode, Grad& g) {
@@ -71,14 +77,14 @@ struct Adam { vector<float> m, v; void init(size_t n) { m.assign(n, 0); v.assign
 static void put32(vector<uint8_t>& o, int32_t v) { uint8_t b[4]; memcpy(b, &v, 4); o.insert(o.end(), b, b + 4); }
 static void put16(vector<uint8_t>& o, int16_t v) { uint8_t b[2]; memcpy(b, &v, 2); o.insert(o.end(), b, b + 2); }
 static vector<uint8_t> quantize(const Net& N, int mode) {
-  vector<uint8_t> o; o.insert(o.end(), {'K', 'N', 'N', '1'}); int hdr[7] = {N.H, N.nb, NIN, mode, SC, QA, QB}; for (int v : hdr) put32(o, v); put32(o, 0);
+  vector<uint8_t> o; o.insert(o.end(), {'K', 'N', 'N', '1'}); int hdr[7] = {N.H, N.nb, NIN * N.kb, mode, SC, QA, QB}; for (int v : hdr) put32(o, v); put32(o, 0);
   auto q = [](float x, float sc, int lim) { int v = (int)std::lround(x * sc); return (int16_t)std::max(-lim, std::min(lim, v)); };
   for (float x : N.W) put16(o, q(x, QA, 504)); for (float x : N.b) put16(o, q(x, QA, 504)); for (float x : N.Wo) put16(o, q(x, QB, 127));
   for (float x : N.bo) put32(o, (int32_t)std::lround((double)x * QB * QA * QA)); return o;
 }
 static bool dequant(const vector<uint8_t>& d, Net& N, int& mode) {
-  if (d.size() < 36 || memcmp(d.data(), "KNN1", 4)) return false; int32_t h[7]; memcpy(h, d.data() + 4, 28); N.H = h[0]; N.nb = h[1]; mode = h[3];
-  const uint8_t* p = d.data() + 36; N.W.resize((size_t)NIN * N.H); N.b.resize(N.H); N.Wo.resize((size_t)N.nb * 2 * N.H); N.bo.resize(N.nb);
+  if (d.size() < 36 || memcmp(d.data(), "KNN1", 4)) return false; int32_t h[7]; memcpy(h, d.data() + 4, 28); N.H = h[0]; N.nb = h[1]; mode = h[3]; N.kb = h[2] / NIN; if (h[2] != NIN && h[2] != NIN * 6) return false;
+  const uint8_t* p = d.data() + 36; N.W.resize((size_t)NIN * N.kb * N.H); N.b.resize(N.H); N.Wo.resize((size_t)N.nb * 2 * N.H); N.bo.resize(N.nb);
   auto r16 = [&]() { int16_t v; memcpy(&v, p, 2); p += 2; return v; };
   for (auto& x : N.W) x = r16() / (float)QA; for (auto& x : N.b) x = r16() / (float)QA; for (auto& x : N.Wo) x = r16() / (float)QB;
   for (auto& x : N.bo) { int32_t v; memcpy(&v, p, 4); p += 4; x = (float)((double)v / (QB * QA * QA)); } return true;
@@ -87,10 +93,11 @@ int main(int argc, char** argv) {
   Cfg C; if (argc < 3) { fprintf(stderr, "dung: train <out.bin> [tuy chon] data.knd ...\n"); return 2; }
   C.out = argv[1];
   for (int i = 2; i < argc; i++) { std::string a = argv[i]; auto nx = [&]() { return i + 1 < argc ? argv[++i] : (char*)"0"; };
-    if (a == "-H") C.H = atoi(nx()); else if (a == "-nb") C.nb = atoi(nx()); else if (a == "-epochs") C.epochs = atoi(nx()); else if (a == "-lr") C.lr = atof(nx());
+    if (a == "-H") C.H = atoi(nx()); else if (a == "-kb") C.kb = atoi(nx()); else if (a == "-nb") C.nb = atoi(nx()); else if (a == "-epochs") C.epochs = atoi(nx()); else if (a == "-lr") C.lr = atof(nx());
     else if (a == "-lambda") C.lambda = atof(nx()); else if (a == "-mode") C.mode = atoi(nx()); else if (a == "-batch") C.batch = atoi(nx()); else if (a == "-threads") C.threads = atoi(nx());
     else if (a == "-K") C.K = atof(nx()); else if (a == "-init") C.init = nx(); else if (a == "-inc") C.inc = nx(); else if (a == "-mix") C.mix = atoi(nx()); else if (a == "-on") C.on = atoi(nx());
     else if (a == "-seed") C.seed = atoi(nx()); else C.files.push_back(a); }
+  if (C.kb != 1 && C.kb != 6) { fprintf(stderr, "kb phai la 1 hoac 6\n"); return 2; }
   if (C.H % 8 || C.H > 512 || C.nb > NBMAX) { fprintf(stderr, "H phai chia het 8 va <=512, nb<=16\n"); return 2; }
   vector<knd::Rec> train, val;
   for (auto& fn : C.files) { FILE* f = fopen(fn.c_str(), "rb"); if (!f) { perror(fn.c_str()); return 1; } vector<knd::Rec> v; knd::Rec r; while (fread(&r, sizeof r, 1, f) == 1) v.push_back(r); fclose(f);
@@ -106,18 +113,22 @@ int main(int argc, char** argv) {
     int wantH = C.H;
     if (!dequant(d, N, mode)) { fprintf(stderr, "init sai\n"); return 1; } C.H = N.H; C.nb = N.nb;
     if (wantH > N.H && wantH <= 512 && wantH % 8 == 0) {   // MO RONG: chep mang nho vao dau mang lon, no-ron moi: W ngau nhien nho, Wo = 0 => dau ra khong doi luc bat dau
-      int H0 = N.H, H1 = wantH; Net M; M.H = H1; M.nb = N.nb; M.W.assign((size_t)NIN * H1, 0); M.b.assign(H1, 0); M.Wo.assign((size_t)N.nb * 2 * H1, 0); M.bo = N.bo;
+      int H0 = N.H, H1 = wantH; Net M; M.H = H1; M.nb = N.nb; M.kb = N.kb; M.W.assign((size_t)NIN * N.kb * H1, 0); M.b.assign(H1, 0); M.Wo.assign((size_t)N.nb * 2 * H1, 0); M.bo = N.bo;
       std::normal_distribution<float> nw(0.f, 0.08f);
-      for (int f = 0; f < NIN; f++) { for (int i = 0; i < H0; i++) M.W[(size_t)f * H1 + i] = N.W[(size_t)f * H0 + i]; for (int i = H0; i < H1; i++) M.W[(size_t)f * H1 + i] = nw(rng); }
+      for (int f = 0; f < NIN * N.kb; f++) { for (int i = 0; i < H0; i++) M.W[(size_t)f * H1 + i] = N.W[(size_t)f * H0 + i]; for (int i = H0; i < H1; i++) M.W[(size_t)f * H1 + i] = nw(rng); }
       for (int i = 0; i < H0; i++) M.b[i] = N.b[i];
       for (int k = 0; k < N.nb; k++) for (int p = 0; p < 2; p++) for (int i = 0; i < H0; i++) M.Wo[(size_t)k * 2 * H1 + (size_t)p * H1 + i] = N.Wo[(size_t)k * 2 * H0 + (size_t)p * H0 + i];
-      N = M; C.H = H1; printf("MO RONG mang %d -> %d no-ron (khoi tao tu mang cu)\n", H0, H1); } printf("tiep tuc tu %s (H=%d nb=%d mode=%d)\n", C.init.c_str(), N.H, N.nb, mode); }
-  else N.init(C.H, C.nb, rng);
+      N = M; C.H = H1; printf("MO RONG mang %d -> %d no-ron (khoi tao tu mang cu)\n", H0, H1); }
+    if (C.kb == 6 && N.kb == 1) {   // THEM NHOM O-TUONG: moi nhom bat dau bang ban sao cua trong so cu (gan nhu giu nguyen suc manh luc dau, vi mang cu ~ doi xung trai-phai)
+      vector<float> W6; W6.reserve(N.W.size() * 6); for (int k = 0; k < 6; k++) W6.insert(W6.end(), N.W.begin(), N.W.end()); N.W.swap(W6); N.kb = 6;
+      printf("THEM NHOM O-TUONG: kb 1 -> 6 (sao chep trong so cu vao 6 nhom)\n"); }
+    printf("tiep tuc tu %s (H=%d nb=%d kb=%d mode=%d)\n", C.init.c_str(), N.H, N.nb, N.kb, mode); }
+  else N.init(C.H, C.nb, C.kb, rng);
   Adam aW, ab, aWo, abo; aW.init(N.W.size()); ab.init(N.b.size()); aWo.init(N.Wo.size()); abo.init(N.bo.size());
-  int T = std::max(1, C.threads); vector<Grad> G(T); for (auto& g : G) g.init(N.H, N.nb);
+  int T = std::max(1, C.threads); vector<Grad> G(T); for (auto& g : G) g.init(N.H, N.nb, N.kb);
   auto evalSet = [&](const vector<knd::Rec>& S, double& lossNet, double& lossHce) {
     lossNet = lossHce = 0; long n = 0; size_t st = std::max<size_t>(1, S.size() / 40000); Sample s; Fwd f;
-    for (size_t i = 0; i < S.size(); i += st) { makeSample(S[i], false, N.nb, s); forward(N, s, f); float cpn = f.y * SC; float cp = mode ? s.hce + cpn : cpn;
+    for (size_t i = 0; i < S.size(); i += st) { makeSample(S[i], false, N.nb, N.kb, s); forward(N, s, f); float cpn = f.y * SC; float cp = mode ? s.hce + cpn : cpn;
       double t = targetOf(s, C.K, C.lambda); double a = sig(cp / (float)C.K) - t, b = sig(s.hce / (float)C.K) - t; lossNet += a * a; lossHce += b * b; n++; }
     lossNet /= n; lossHce /= n; };
   { double a, b; evalSet(val, a, b); printf("ban dau: val loss net %.5f | HCE %.5f\n", a, b); }
@@ -132,7 +143,7 @@ int main(int argc, char** argv) {
       vector<std::thread> th; uint32_t seedb = (uint32_t)rng();
       for (int t = 0; t < T; t++) { G[t].zero(); th.emplace_back([&, t]() {
         std::mt19937 r2(seedb + t * 7919); Sample s; Fwd f;
-        for (size_t i = b0 + t; i < b1; i += T) { bool mir = r2() & 1; makeSample(train[perm[i]], mir, N.nb, s); forward(N, s, f); backSample(N, s, f, C.K, C.lambda, mode, G[t]); } }); }
+        for (size_t i = b0 + t; i < b1; i += T) { bool mir = r2() & 1; makeSample(train[perm[i]], mir, N.nb, N.kb, s); forward(N, s, f); backSample(N, s, f, C.K, C.lambda, mode, G[t]); } }); }
       for (auto& x : th) x.join();
       for (int t = 1; t < T; t++) { for (size_t i = 0; i < G[0].W.size(); i++) G[0].W[i] += G[t].W[i]; for (size_t i = 0; i < G[0].b.size(); i++) G[0].b[i] += G[t].b[i];
         for (size_t i = 0; i < G[0].Wo.size(); i++) G[0].Wo[i] += G[t].Wo[i]; for (size_t i = 0; i < G[0].bo.size(); i++) G[0].bo[i] += G[t].bo[i]; G[0].loss += G[t].loss; G[0].n += G[t].n; }
