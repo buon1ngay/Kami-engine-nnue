@@ -19,6 +19,7 @@ on:
       gen_with_net: {description: "Sinh du lieu bang chinh mang init_net (vong 2 tro di): 1/0", default: "0"}
       extra_data: {description: "(tuy chon) tep .knd co san trong repo (cach nhau bang dau cach)", default: ""}
       prev_runs: {description: "(tuy chon) so ID cac lan chay truoc (trong URL .../actions/runs/ID) de NAP LAI du lieu .knd cua chung ngay tren GitHub, khong can upload. Cach nhau dau cach", default: ""}
+      kb: {description: "So nhom o-TUONG cua dac trung (1 = nhu cu; 6 = nhom theo o tuong, gap doi xung). Dat 6 + init_net la mang kb=1 => tu them nhom (sao chep trong so cu). Mang kb=6 H=256 nang ~3.9MB (.inc ~12MB)", default: "1"}
       rand_plies: {description: "So nuoc NGAU NHIEN toi da o dau moi van tu choi (mac dinh 8 = 2..8 nuoc; tang 12-16 => khai cuoc da dang hon)", default: "8"}
       prev_max_files: {description: "So tep .knd toi da lay tu MOI lan chay truoc (moi tep ~340MB; RAM may chu ~7GB nen de 1-2)", default: "2"}
       compare_net: {description: "(tuy chon) mang cu trong repo de dau voi mang moi, vi du nnue/net/net_256_v0.bin", default: "nnue/net/net_256_v0.bin"}
@@ -50,6 +51,7 @@ jobs:
       PREV: ${{ github.event.inputs.prev_runs }}
       PREVMAX: ${{ github.event.inputs.prev_max_files }}
       RANDP: ${{ github.event.inputs.rand_plies }}
+      KB: ${{ github.event.inputs.kb }}
       CMP: ${{ github.event.inputs.compare_net }}
       VGAMES: ${{ github.event.inputs.vgames }}
       VMS: ${{ github.event.inputs.vms }}
@@ -102,7 +104,7 @@ jobs:
         run: |
           set -e
           FILES="$(ls data/*.knd 2>/dev/null) $(ls prev/*/*.knd 2>/dev/null) $EXTRA"
-          ARGS="-H $H -epochs $EPOCHS -lambda $LAMBDA -mode $MODE -batch 8192 -lr $LR -threads $(nproc)"
+          ARGS="-H $H -kb ${KB:-1} -epochs $EPOCHS -lambda $LAMBDA -mode $MODE -batch 8192 -lr $LR -threads $(nproc)"
           if [ -n "$INIT" ]; then ARGS="$ARGS -init $INIT"; fi
           ./build/train out/net.bin $ARGS -inc out/nnue_net.inc $FILES | tee out/train.log
       - name: Kiem tra so nguyen = float, cong don dung
